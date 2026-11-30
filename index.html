@@ -139,25 +139,6 @@
         </div>
     </header>
 
-<!-- BEGIN TEMPORARY JULIAN AND JOSE DEMO -->
-    <section id="julian-jose-demo" aria-label="Live coding demo" style="--demo-color:#002868;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:18px;box-sizing:border-box;width:calc(100% - 40px);max-width:960px;margin:24px auto;padding:22px 26px;border-radius:8px;background:var(--demo-color);color:#fff;">
-      <h2 style="margin:0;font:700 24px/1.3 Georgia,serif;color:#fff;">Built live with Julian &amp; Jose</h2>
-      <button id="julian-jose-demo-toggle" type="button" style="padding:12px 18px;border:2px solid #fff;border-radius:5px;background:#fff;color:#002868;font:700 16px/1.2 Georgia,serif;cursor:pointer;">Switch to red</button>
-    </section>
-    <script>
-      (function () {
-        const banner = document.getElementById('julian-jose-demo');
-        const button = document.getElementById('julian-jose-demo-toggle');
-        let isRed = false;
-        button.addEventListener('click', function () {
-          isRed = !isRed;
-          banner.style.setProperty('--demo-color', isRed ? '#BF0A30' : '#002868');
-          button.textContent = isRed ? 'Switch to blue' : 'Switch to red';
-        });
-      })();
-    </script>
-<!-- END TEMPORARY JULIAN AND JOSE DEMO -->
-
 
     <section id="homepage-video" class="homepage-video-section homepage-section" aria-labelledby="homepage-video-heading" hidden>
       <h2 id="homepage-video-heading">Videos</h2>
