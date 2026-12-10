@@ -45,6 +45,20 @@
       .replace(/[^a-z0-9-]/g, '');
   }
 
+  function authorCredits(article) {
+    if (Array.isArray(article?.author_credits) && article.author_credits.length) {
+      return article.author_credits.filter(credit => credit && typeof credit.name === 'string' && typeof credit.slug === 'string');
+    }
+    const name = article?.author || 'Unknown';
+    return [{ name, slug: article?.author_slug || slugifyName(name) }];
+  }
+
+  function authorNames(credits) {
+    const names = credits.map(credit => credit.name);
+    if (names.length < 2) return names[0] || '';
+    return names.slice(0, -1).join(', ') + (names.length > 2 ? ', and ' : ' and ') + names.at(-1);
+  }
+
   function makeExcerpt(html, wordCount = 40) {
     return String(html ?? '')
       .replace(/<div class="youtube-embed"[\s\S]*?<\/div>/gi, ' ')
@@ -137,6 +151,8 @@
     makeTagPillsHtml,
     normalizeTags,
     sortByPublishedDate,
-    slugifyName
+    slugifyName,
+    authorCredits,
+    authorNames
   };
 })();

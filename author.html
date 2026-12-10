@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script src="site-sections.js?v=20261210"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Author | Colorado Now</title>
@@ -17,7 +18,7 @@
   <meta name="twitter:description" content="Read articles by Colorado Now contributors.">
   <meta name="twitter:image" content="https://thecoloradonow.com/colorado-now-official-logo-2026-cropped.png">
   <meta name="twitter:image:alt" content="Colorado Now logo">
-  <script src="seo.js"></script>
+  <script src="seo.js?v=20261210-authors"></script>
   <link rel="stylesheet" href="style.css?v=brand-20260923">
   <style>
     body {
@@ -204,7 +205,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=scheduling-20260928"></script>
-  <script src="article-rendering.js"></script>
+  <script src="article-rendering.js?v=20261210-authors"></script>
 
   <script>
   (async function () {
@@ -228,7 +229,7 @@
 
     const { data: rows, error: articlesError } = await supabase
       .from('articles')
-      .select('id,title,author,author_slug,image,body,tags,timestamp,editors_pick')
+      .select('*')
       .order('timestamp', { ascending: false });
 
     if (articlesError) {
@@ -250,9 +251,9 @@
 
     const inferredName = (() => {
       const any = articles.find((article) => {
-        return (article.author_slug || ArticleTools.slugifyName(article.author || '')) === authorSlug;
+        return ArticleTools.authorCredits(article).some(credit => credit.slug === authorSlug);
       });
-      return any?.author || ArticleTools.formatTagLabel(authorSlug);
+      return (any && ArticleTools.authorCredits(any).find(credit => credit.slug === authorSlug)?.name) || ArticleTools.formatTagLabel(authorSlug);
     })();
 
     const displayName = author?.name || inferredName;
@@ -267,8 +268,7 @@
     bioEl.textContent = displayBio;
 
     const filtered = ArticleTools.sortByPublishedDate(articles.filter((article) => {
-      const slug = article.author_slug || ArticleTools.slugifyName(article.author || '');
-      return slug === authorSlug;
+      return ArticleTools.authorCredits(article).some(credit => credit.slug === authorSlug);
     }));
 
     if (!filtered.length) {

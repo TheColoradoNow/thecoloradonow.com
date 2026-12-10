@@ -747,6 +747,9 @@
         <label for="author">Author:</label>
         <input type="text" id="author" list="authorSuggestions" required>
         <datalist id="authorSuggestions"></datalist>
+        <div id="additionalAuthors"></div>
+        <button type="button" id="addArticleAuthor" class="secondary-button">Add Another Author</button>
+        <p id="authorCreditsSetup" class="inline-hint" hidden></p>
 
         <label>Author Photo:</label>
         <div class="upload-row">
@@ -1060,7 +1063,7 @@
 <script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@9.7.1/dist/index.iife.js"></script>
 <script src="supabase-config.js?v=scheduling-20260928"></script>
-<script src="article-rendering.js"></script>
+<script src="article-rendering.js?v=20261210-authors"></script>
 <script src="article-image-tools.js?v=20260907"></script>
 
 <script>
@@ -1095,6 +1098,7 @@
   const deleteArticleTitle = document.getElementById('deleteArticleTitle');
 
   let adminArticles = [];
+  let authorCreditsReady = false;
   let adminAuthors = [];
   let adminArticlesById = new Map();
   let adminAuthorsBySlug = new Map();
@@ -1255,6 +1259,12 @@
       : 'One-time Supabase setup is still required for drafts and scheduling. Immediate publishing remains available. Run supabase-article-scheduling.sql in the Supabase SQL Editor, then refresh this page.';
     if (!schedulingSchemaReady) publishStatusSelect.value = 'published';
     updatePublishingControls();
+    const creditsCheck = await supabaseClient.from('articles').select('author_credits').limit(0);
+    authorCreditsReady = !creditsCheck.error;
+    const setup = document.getElementById('authorCreditsSetup');
+    setup.hidden = authorCreditsReady;
+    setup.textContent = authorCreditsReady ? '' : 'To enable multiple authors, run supabase/multiple-article-authors.sql in Supabase SQL Editor, then refresh this page.';
+    document.getElementById('addArticleAuthor').disabled = !authorCreditsReady;
   }
   function setImagePreview(imageEl, statusEl, url, emptyText) {
     if (url) {
@@ -2374,6 +2384,28 @@
   function updateAuthorSuggestions() {
     document.getElementById('authorSuggestions').innerHTML = adminAuthors.map((author) => `<option value="${escapeHtml(author.name || '')}"></option>`).join('');
   }
+  function addArticleAuthor(credit = {}) {
+    const row = document.createElement('div');
+    row.className = 'additional-author-row';
+    const label = document.createElement('label');
+    label.textContent = 'Additional author';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.required = true;
+    input.setAttribute('list', 'authorSuggestions');
+    input.value = credit.name || '';
+    input.dataset.authorSlug = credit.slug || '';
+    label.appendChild(input);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'secondary-button';
+    remove.textContent = 'Remove Author';
+    remove.addEventListener('click', () => row.remove());
+    row.append(label, remove);
+    document.getElementById('additionalAuthors').appendChild(row);
+    return input;
+  }
+  document.getElementById('addArticleAuthor').addEventListener('click', () => addArticleAuthor().focus());
   function renderManageArticles() {
     const groups = [
       { key: 'draft', title: 'Drafts' },
@@ -2464,6 +2496,7 @@
     clearCroppedImage('imageFile');
     clearCroppedImage('authorPhotoFile');
     articleForm.reset();
+    document.getElementById('additionalAuthors').replaceChildren();
     editingArticleId = null;
     document.getElementById('articleFormTitle').textContent = 'Create New Article';
     publishStatusSelect.value = 'published';
@@ -2500,7 +2533,10 @@
     articleSubmit.textContent = 'Update Article';
     cancelEditButton.hidden = false;
     document.getElementById('title').value = article.title || '';
-    document.getElementById('author').value = article.author || '';
+    const credits = ArticleTools.authorCredits(article);
+    document.getElementById('author').value = credits[0]?.name || '';
+    document.getElementById('additionalAuthors').replaceChildren();
+    credits.slice(1).forEach(addArticleAuthor);
     document.getElementById('authorBio').value = '';
     document.getElementById('image').value = article.image || '';
     setAlsoPublishedValues(article.also_published_links, article.also_published_labels);
@@ -2768,7 +2804,15 @@
     let alsoPublished;
     try { alsoPublished = getAlsoPublishedValues(); }
     catch (error) { alert(error.message); return; }
-    const authorSlug = ArticleTools.slugifyName(authorName);
+    const authorInputs = [authorName, ...Array.from(document.querySelectorAll('#additionalAuthors input'), input => input.value.trim())];
+    const articleCredits = authorInputs.map(name => {
+      const profile = adminAuthors.find(author => String(author.name).toLowerCase() === name.toLowerCase());
+      return { name: profile?.name || name, slug: profile?.slug || ArticleTools.slugifyName(name) };
+    });
+    if (articleCredits.some(credit => !credit.name || !credit.slug)) { alert('Enter a name for every author.'); return; }
+    if (new Set(articleCredits.map(credit => credit.slug)).size !== articleCredits.length) { alert('Choose each author only once.'); return; }
+    if (articleCredits.length > 1 && !authorCreditsReady) { alert('Run supabase/multiple-article-authors.sql before saving multiple authors.'); return; }
+    const authorSlug = articleCredits[0].slug;
     let timestamp = new Date().toISOString();
     let publishAt = null;
     if (publishingMode === 'scheduled') {
@@ -2797,7 +2841,14 @@
       const authorPayload = { slug: authorSlug, name: authorName, photo: authorPhoto || null, bio: authorBio || null };
       const { error: authErr } = await supabaseClient.from('authors').upsert(authorPayload);
       if (authErr) throw new Error('Failed to save author: ' + authErr.message);
-      const articlePayload = { title, author: authorName, author_slug: authorSlug, image: image || null, body, tags: selectedTags, timestamp, editors_pick: editorsPick, also_published_links: alsoPublished.links };
+      for (const credit of articleCredits.slice(1)) {
+        const profile = adminAuthorsBySlug.get(credit.slug);
+        if (profile) continue;
+        const { error } = await supabaseClient.from('authors').upsert({slug:credit.slug,name:credit.name});
+        if (error) throw new Error('Failed to save author: ' + error.message);
+      }
+      const articlePayload = { title, author: ArticleTools.authorNames(articleCredits), author_slug: authorSlug, image: image || null, body, tags: selectedTags, timestamp, editors_pick: editorsPick, also_published_links: alsoPublished.links };
+      if (authorCreditsReady) articlePayload.author_credits = articleCredits;
       if (schedulingSchemaReady) {
         articlePayload.status = publishingMode;
         articlePayload.publish_at = publishAt;
@@ -2868,4 +2919,3 @@
 </script>
 </body>
 </html>
-

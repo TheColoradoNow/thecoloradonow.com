@@ -42,7 +42,7 @@
     meta('twitter:description', excerpt);
   }
 
-  function article(data, authorName, authorSlug) {
+  function article(data, authorName, authorSlug, authors = []) {
     const url = base + 'article.html?id=' + encodeURIComponent(data.id);
     canonical(url);
     page(data.title + ' | Colorado Now', data.body || data.title);
@@ -64,8 +64,13 @@
         logo: {'@type': 'ImageObject', url: logo}}
     };
     if (authorName && authorName !== 'Unknown') {
-      structured.author = {'@type': 'Person', name: authorName};
-      if (authorSlug) structured.author.url = base + 'author.html?author=' + encodeURIComponent(authorSlug);
+      const credits = authors.length ? authors : [{name:authorName,slug:authorSlug}];
+      const people = credits.map(author => {
+        const person = {'@type':'Person',name:author.name};
+        if (author.slug) person.url = base + 'author.html?author=' + encodeURIComponent(author.slug);
+        return person;
+      });
+      structured.author = people.length === 1 ? people[0] : people;
       meta('author', authorName);
     }
     const date = data.timestamp ? new Date(data.timestamp) : null;

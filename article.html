@@ -1,6 +1,7 @@
  <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script src="site-sections.js?v=20261210"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Article | Colorado Now</title>
@@ -17,7 +18,7 @@
   <meta name="twitter:description" content="Read independent Colorado reporting from Colorado Now.">
   <meta name="twitter:image" content="https://thecoloradonow.com/colorado-now-official-logo-2026-cropped.png">
   <meta name="twitter:image:alt" content="Colorado Now logo">
-  <script src="seo.js"></script>
+  <script src="seo.js?v=20261210-authors"></script>
   <link rel="stylesheet" href="style.css?v=brand-20260923">
   <style>
     body {
@@ -72,6 +73,7 @@
     }
     .fixed-section-nav a:hover { color: #BF0A30; }
     .article-byline {
+      flex-wrap: wrap;
       display: flex;
       align-items: center;
       gap: 9px;
@@ -80,6 +82,8 @@
       font-style: italic;
     }
     .article-byline a {
+      max-width: 100%;
+      min-width: 0;
       display: inline-flex;
       align-items: center;
       gap: 9px;
@@ -91,6 +95,7 @@
       text-decoration: underline;
     }
     .article-byline img {
+      flex-shrink: 0;
       width: 36px;
       height: 36px;
       margin: 0;
@@ -250,6 +255,8 @@
       align-items: center;
       margin: 34px 0 40px;
     }
+    .article-author-links { display:flex; flex-wrap:wrap; justify-content:center; gap:20px; }
+    .article-byline a span, .more-by-author span { overflow-wrap:anywhere; }
     .more-by-author {
       justify-self: center;
       display: inline-flex;
@@ -376,7 +383,7 @@
   <div id="articleContainer"></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=scheduling-20260928"></script>
-  <script src="article-rendering.js"></script>
+  <script src="article-rendering.js?v=20261210-authors"></script>
 
   <script>
 (async function () {
@@ -393,35 +400,11 @@
     return;
   }
 
-  let { data: article, error } = await supabase
+  const { data: article, error } = await supabase
     .from('articles')
-    .select('id,title,author,author_slug,image,image_caption,body,tags,timestamp,editors_pick,also_published_links,also_published_labels')
+    .select('*')
     .eq('id', id)
     .single();
-
-  if (error) {
-    ({ data: article, error } = await supabase
-      .from('articles')
-      .select('id,title,author,author_slug,image,image_caption,body,tags,timestamp,editors_pick,also_published_links')
-      .eq('id', id)
-      .single());
-  }
-
-  if (error) {
-    ({ data: article, error } = await supabase
-      .from('articles')
-      .select('id,title,author,author_slug,image,image_caption,body,tags,timestamp,editors_pick')
-      .eq('id', id)
-      .single());
-  }
-
-  if (error) {
-    ({ data: article, error } = await supabase
-      .from('articles')
-      .select('id,title,author,author_slug,image,body,tags,timestamp,editors_pick')
-      .eq('id', id)
-      .single());
-  }
 
   if (error || !article) {
     window.ColoradoNowSEO?.notFound();
@@ -430,20 +413,26 @@
     return;
   }
 
-  const authorSlug = article.author_slug || ArticleTools.slugifyName(article.author || '');
-  const { data: authorRow } = await supabase
+  const credits = ArticleTools.authorCredits(article);
+  const { data: authorRows } = await supabase
     .from('authors')
     .select('slug,name,photo,bio')
-    .eq('slug', authorSlug)
-    .single();
-
-  const author = authorRow || { name: article.author || 'Unknown', photo: '', bio: '' };
-  const authorLink = `author.html?author=${encodeURIComponent(authorSlug)}`;
-  const authorPhoto = author.photo || 'colorado-now-official-n-logo-2026-cropped.png';
-  const authorName = author.name || article.author || 'Unknown';
+    .in('slug', credits.map(credit => credit.slug));
+  const profiles = new Map((authorRows || []).map(profile => [profile.slug, profile]));
+  const creditedAuthors = credits.map(credit => ({...credit,...profiles.get(credit.slug)}));
+  const authorLinksHtml = creditedAuthors.map(author => {
+    const href = 'author.html?author=' + encodeURIComponent(author.slug);
+    const photo = author.photo || 'colorado-now-official-n-logo-2026-cropped.png';
+    return `<a href="${href}"><img src="${ArticleTools.escapeHtml(photo)}" alt=""><span>${ArticleTools.escapeHtml(author.name)}</span></a>`;
+  }).join('<span aria-hidden="true">&amp;</span>');
+  const moreAuthorsHtml = creditedAuthors.map(author => {
+    const href = 'author.html?author=' + encodeURIComponent(author.slug);
+    const photo = author.photo || 'colorado-now-official-n-logo-2026-cropped.png';
+    return `<a class="more-by-author" href="${href}"><img src="${ArticleTools.escapeHtml(photo)}" alt=""><span>More by ${ArticleTools.escapeHtml(author.name)}</span></a>`;
+  }).join('');
   const tagsHtml = ArticleTools.makeTagPillsHtml(article);
   const dateStr = ArticleTools.formatDate(article.timestamp);
-  window.ColoradoNowSEO?.article(article, authorName, authorSlug);
+  window.ColoradoNowSEO?.article(article, ArticleTools.authorNames(creditedAuthors), creditedAuthors[0]?.slug, creditedAuthors);
 
   function safeCaptionHtml(value) {
     const raw = String(value || '').trim();
@@ -560,10 +549,7 @@
     <div class="article-top-meta">
       <div class="article-primary-meta">
         <div class="article-byline">
-          <a href="${authorLink}">
-            <img src="${ArticleTools.escapeHtml(authorPhoto)}" alt="${ArticleTools.escapeHtml(authorName)}">
-            <span>By ${ArticleTools.escapeHtml(authorName)}</span>
-          </a>
+          <span>By</span> ${authorLinksHtml}
         </div>
         <div class="date">Published on ${dateStr}</div>
         ${tagsHtml ? `<div class="tag-pills">${tagsHtml}</div>` : ''}
@@ -574,10 +560,7 @@
     ${videoHtml ? `<div class="article-video-section">${videoHtml}</div>` : ''}
     <div class="article-body">${bodyHolder.innerHTML}</div>
     <div class="article-footer-actions">
-      <a class="more-by-author" href="${authorLink}">
-        <img src="${ArticleTools.escapeHtml(authorPhoto)}" alt="">
-        <span>More by ${ArticleTools.escapeHtml(authorName)}</span>
-      </a>
+      <div class="article-author-links">${moreAuthorsHtml}</div>
       <a href="all-articles.html" class="article-all-articles-link">View All Articles</a>
     </div>
   `;
@@ -591,4 +574,3 @@
 </script>
 </body>
 </html>
-
