@@ -3,6 +3,8 @@ begin;
 alter table public.articles
   add column if not exists author_credits jsonb not null default '[]'::jsonb;
 
+grant select (author_credits) on public.articles to anon, authenticated;
+
 create or replace function public.sync_article_author_credits()
 returns trigger language plpgsql set search_path = '' as $$
 declare
@@ -64,3 +66,4 @@ create trigger sync_credited_author_name
 
 notify pgrst, 'reload schema';
 commit;
+

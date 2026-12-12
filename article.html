@@ -400,11 +400,17 @@
     return;
   }
 
-  const { data: article, error } = await supabase
-    .from('articles')
-    .select('*')
-    .eq('id', id)
-    .single();
+  const columnSets = [
+    'id,title,author,author_slug,image,image_caption,body,tags,timestamp,editors_pick,also_published_links,also_published_labels',
+    'id,title,author,author_slug,image,image_caption,body,tags,timestamp,editors_pick,also_published_links',
+    'id,title,author,author_slug,image,image_caption,body,tags,timestamp,editors_pick',
+    'id,title,author,author_slug,image,body,tags,timestamp,editors_pick'
+  ];
+  let article, error;
+  for (const columns of columnSets) {
+    ({data:article,error} = await supabase.from('articles').select(columns).eq('id',id).single());
+    if (!error && article) break;
+  }
 
   if (error || !article) {
     window.ColoradoNowSEO?.notFound();
@@ -412,6 +418,9 @@
     console.error(error);
     return;
   }
+
+  const creditsResult = await supabase.from('articles').select('author_credits').eq('id',id).maybeSingle();
+  if (!creditsResult.error && creditsResult.data) article.author_credits = creditsResult.data.author_credits;
 
   const credits = ArticleTools.authorCredits(article);
   const { data: authorRows } = await supabase

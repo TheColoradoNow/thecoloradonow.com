@@ -229,7 +229,7 @@
 
     const { data: rows, error: articlesError } = await supabase
       .from('articles')
-      .select('*')
+      .select('id,title,author,author_slug,image,body,tags,timestamp,editors_pick')
       .order('timestamp', { ascending: false });
 
     if (articlesError) {
@@ -237,6 +237,11 @@
     }
 
     const articles = rows || [];
+    const creditsResult = await supabase.from('articles').select('id,author_credits').order('timestamp', {ascending:false});
+    if (!creditsResult.error) {
+      const creditsById = new Map((creditsResult.data || []).map(row => [String(row.id),row.author_credits]));
+      articles.forEach(article => { article.author_credits = creditsById.get(String(article.id)); });
+    }
 
     const headerEl = document.getElementById('authorHeader');
     const photoEl = document.getElementById('authorPhoto');
