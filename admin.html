@@ -843,8 +843,8 @@
           </div>
           <div id="bodyPreview" class="body-preview" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Article text editor" data-placeholder="Upload a Word document or begin typing the article here." spellcheck="true"></div>
           <section id="bodyImageCaptionPanel" class="body-image-caption-panel" hidden>
-            <h3>Embedded Image Captions</h3>
-            <p class="inline-hint">Images stay where you placed them in the Word document. Add or revise each caption here; it will appear directly below its image.</p>
+            <h3>Images Within This Article</h3>
+            <p class="inline-hint">Crop an image, adjust its width, and edit its caption below. Save or update the article to publish your changes.</p>
             <div id="bodyImageCaptionList" class="body-image-caption-list"></div>
           </section>
         </div>
@@ -1054,7 +1054,7 @@
   <div id="imageCropModal" class="modal-backdrop" hidden>
     <div class="modal-dialog image-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="imageCropTitle">
       <h2 id="imageCropTitle">Crop Image</h2>
-      <p id="imageCropInstructions" class="crop-help">Drag the image to reposition it and use the mouse wheel or touch gesture to zoom.</p>
+      <p id="imageCropInstructions" class="crop-help">Drag the image to reposition it, resize the crop box, and use the mouse wheel or touch gesture to zoom.</p>
       <div class="crop-workspace">
         <div class="crop-stage"><img id="imageCropSource" alt="Image being cropped"></div>
         <div class="crop-preview-column">
@@ -1128,6 +1128,7 @@
   let savedEditorRange = null;
   let selectedBodyImageFigure = null;
   let activeImageResize = null;
+  let bodyCropLoadVersion = 0;
   const bodyImageSizeControls = new WeakMap();
 
   function normalizeEmail(email) { return (email || '').trim().toLowerCase(); }
@@ -1341,6 +1342,7 @@
     croppedImageFiles.delete(inputId);
   }
   function closeImageCropper(clearSelection = false) {
+    bodyCropLoadVersion += 1;
     if (imageCropper) {
       imageCropper.destroy();
       imageCropper = null;
@@ -1353,9 +1355,17 @@
     sourceImage.removeAttribute('src');
     document.getElementById('imageCropModal').hidden = true;
     activeCropRequest = null;
+    const apply = document.getElementById('useImageCrop');
+    apply.disabled = false;
+    apply.textContent = 'Use This Crop';
   }
-  function openImageCropper(input, file) {
-    const settings = cropSettings[input.id];
+  function openImageCropper(input, file, figure = null) {
+    const settings = figure ? {
+      title: 'Crop Image Within Article',
+      aspectRatio: NaN,
+      authorShape: false,
+      shapeNote: 'Resize the crop box to choose what remains. Use this crop, then save the article.'
+    } : cropSettings[input.id];
     if (!settings || !file) return;
     if (!window.Cropper) {
       alert('The image crop tool did not load. Please refresh the admin page and try again.');
@@ -1363,11 +1373,12 @@
       return;
     }
 
+    closeImageCropper(false);
     clearCroppedImage(input.id);
     const sourceUrl = URL.createObjectURL(file);
     const sourceImage = document.getElementById('imageCropSource');
     const preview = document.getElementById('imageCropPreview');
-    activeCropRequest = { input, file, settings, sourceUrl };
+    activeCropRequest = { input, file, settings, sourceUrl, figure };
     document.getElementById('imageCropTitle').textContent = settings.title;
     document.getElementById('imageCropShapeNote').textContent = settings.shapeNote;
     preview.classList.toggle('is-author', settings.authorShape);
@@ -1376,6 +1387,7 @@
     sourceImage.onload = () => {
       imageCropper = new Cropper(sourceImage, {
         aspectRatio: settings.aspectRatio,
+        data: figure ? savedBodyImageCrop(figure) : undefined,
         viewMode: 1,
         dragMode: 'move',
         autoCropArea: 0.92,
@@ -1394,6 +1406,7 @@
   }
   function useCurrentImageCrop() {
     if (!imageCropper || !activeCropRequest) return;
+    if (activeCropRequest.figure) { useBodyImageCrop(); return; }
     const { input, file, settings } = activeCropRequest;
     const outputType = settings.outputType || (file.type === 'image/png' ? 'image/png' : 'image/jpeg');
     const extension = outputType === 'image/png' ? 'png' : 'jpg';
@@ -1428,6 +1441,79 @@
       status.textContent = `Cropped image ready to upload: ${croppedFile.name}`;
       closeImageCropper(false);
     }, outputType, 0.94);
+  }
+  function savedBodyImageCrop(figure) {
+    try { return JSON.parse(figure.dataset.imageCrop || 'null') || {}; }
+    catch (_) { return {}; }
+  }
+  async function openBodyImageCrop(figure, button) {
+    if (!window.Cropper) {
+      alert('The image crop tool did not load. Refresh the admin page and try again.');
+      return;
+    }
+    const image = figure.querySelector('img');
+    if (!image) return;
+    const originalSource = figure.dataset.originalImageSrc || image.src;
+    const loadVersion = ++bodyCropLoadVersion;
+    button.disabled = true;
+    button.textContent = 'Opening Image…';
+    try {
+      const response = await fetch(originalSource, {credentials:'omit',signal:AbortSignal.timeout(20000)});
+      if (!response.ok) throw new Error('Image download failed.');
+      const blob = await response.blob();
+      if (!figure.isConnected || loadVersion !== bodyCropLoadVersion) return;
+      const file = new File([blob], 'article-image', {type:blob.type});
+      openImageCropper({id:'articleBodyImage',value:''}, file, figure);
+    } catch (error) {
+      alert('This image could not be opened for cropping. Try again or use an image uploaded to Colorado Now.');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Crop Image';
+    }
+  }
+  async function useBodyImageCrop() {
+    const request = activeCropRequest;
+    if (!request?.figure || request.saving || !imageCropper) return;
+    const image = request.figure.querySelector('img');
+    if (!image || !request.figure.isConnected) { closeImageCropper(); return; }
+    request.saving = true;
+    const apply = document.getElementById('useImageCrop');
+    apply.disabled = true;
+    apply.textContent = 'Applying Crop…';
+    try {
+      const crop = imageCropper.getData(true);
+      const outputType = request.file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      const canvas = imageCropper.getCroppedCanvas({
+        maxWidth:4096,maxHeight:4096,
+        fillColor:outputType === 'image/png' ? 'rgba(255,255,255,0)' : '#fff',
+        imageSmoothingEnabled:true,imageSmoothingQuality:'high'
+      });
+      if (!canvas) throw new Error('The image could not be cropped. Adjust the crop and try again.');
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, outputType, 0.94));
+      if (!blob) throw new Error('The image could not be cropped. Adjust the crop and try again.');
+      const extension = outputType === 'image/png' ? 'png' : 'jpg';
+      const url = await uploadBlobToStorage(blob, 'article-body-images',
+        document.getElementById('title').value || 'article-image', extension, outputType);
+      if (activeCropRequest !== request || !request.figure.isConnected) return;
+      request.figure.dataset.originalImageSrc ||= image.src;
+      request.figure.dataset.imageCrop = JSON.stringify(crop);
+      image.src = url;
+      image.removeAttribute('srcset');
+      image.removeAttribute('sizes');
+      renderBodyImageCaptionEditors();
+      syncArticleBodyFromEditor();
+      image.addEventListener('load', () => positionImageResizeHandle(request.figure), {once:true});
+      document.getElementById('docStatus').textContent = 'Image cropped. Save or update the article to publish this change.';
+      closeImageCropper(false);
+    } catch (error) {
+      if (activeCropRequest === request) alert(error.message || 'The crop could not be applied. Please try again.');
+    } finally {
+      if (activeCropRequest === request) {
+        request.saving = false;
+        apply.disabled = false;
+        apply.textContent = 'Use This Crop';
+      }
+    }
   }
   function normalizeArticleBodyImages(html) {
     const holder = document.createElement('div');
@@ -1745,7 +1831,13 @@
         caption.innerHTML = captionHtmlFromEditor(captionEditor);
         body.value = serializeArticleBodyEditor();
       });
-      field.append(sizeControls, label, toolbar, captionEditor);
+      const cropButton = document.createElement('button');
+      cropButton.type = 'button';
+      cropButton.className = 'secondary-button';
+      cropButton.textContent = 'Crop Image';
+      cropButton.setAttribute('aria-label', `Crop embedded image ${index + 1}`);
+      cropButton.addEventListener('click', () => openBodyImageCrop(figure, cropButton));
+      field.append(sizeControls, cropButton, label, toolbar, captionEditor);
       editor.append(thumbnail, field);
       list.appendChild(editor);
     });
